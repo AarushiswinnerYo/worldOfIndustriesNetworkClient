@@ -1,13 +1,21 @@
 import flet as ft
 import client
 from threading import Thread, Event
-import time
 import os
-import ast
 import pickle
 import asyncio
-import defineContent as contentDefiner
+from datetime import datetime
+import importlib.machinery
+import importlib.util
 import tracemalloc
+
+
+
+app_cache_path = os.getenv("FLET_APP_STORAGE_CACHE")
+app_data_path = os.getenv("FLET_ASSETS_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "assets"
+)
+cache=os.path.join(app_cache_path, "data.winn")
 
 #RECIPE VARS
 recipeContent={}
@@ -21,6 +29,15 @@ recipeContainers={}
 ########################
 
 prevLog={}
+
+#VALUATION VARS
+valuations={}
+workBox=ft.Container()
+now=datetime.now()
+month="August"
+currentVal=ft.Text(value=f"Current Valuation: 0", size=20)
+
+workerCount=ft.Text(value=f"Workers: 0", size=20)
 
 #RAW MATERIAL VARS
 inventoryList=[]
@@ -50,11 +67,29 @@ grad=ft.LinearGradient(
 ####################################################################################################################
 
 
+def cacheLoader():
+    if os.path.exists(cache):
+        with open(cache, "r") as f:
+            data=f.read()
+        loader=importlib.machinery.SourceFileLoader("cache", cache)
+        spec=importlib.util.spec_from_loader(loader.name, loader)
+        cache_module=importlib.util.module_from_spec(spec)
+        loader.exec_module(cache_module)
+        return cache_module.data
+    else:
+        return None
+
+print(cacheLoader())
+print(type(cacheLoader()))
+if os.path.exists(cache):
+    currentVal=ft.Text(value=f"Current Valuation: {cacheLoader()['info']['valuations'][month]}", size=20)
+    workers=cacheLoader()['info']['workers']
 async def main(page: ft.Page):
+    print(app_data_path)
     global is_animating
+    global currentVal
     bar_width, handle_size = 300, 60
     max_x = bar_width - handle_size
-    global t1
     page.window.width=1280
     page.window.height=720
     page.window.frameless=True
@@ -93,15 +128,21 @@ async def main(page: ft.Page):
         while not stop_event.is_set():
             page.update()
             if is_animating:
-                await asyncio.sleep(5)
+                await asyncio.sleep(10)
             else:
                 await asyncio.sleep(1)
+            if page.window.visible==False:
+                pageRefresher.join()
+                stop_event.set()
+
     def login(user, passwd):
         global userName
         global logged
         global inventoryBox
+        global workerCount
         global moneybox
         global recipebox
+        global workBox
         if os.path.exists("token.pkl") and user=="":
             with open("token.pkl", "rb") as f:
                 tok=pickle.load(f)
@@ -116,7 +157,8 @@ async def main(page: ft.Page):
                 inventoryBox=ft.Container(height=300, width=300, shadow=boxShadow, border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), alignment=ft.Alignment(-0.9,-0.8))
                 moneybox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
                 recipebox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
-                everything.content=ft.Row([inventoryBox, moneybox, recipebox])
+                workBox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
+                everything.content=ft.Row([inventoryBox, recipebox, moneybox, workBox])
                 everything.alignment=ft.Alignment.TOP_LEFT
                 everything.update()
                 for i in invenBox.keys():
@@ -130,7 +172,9 @@ async def main(page: ft.Page):
                 inventoryBox.controls=inventoryList
                 moneybox.content=ft.Text(value=f"Money: {money}")
                 recipebox.content=ft.Text(value=f"{recipeContent}")
-                t1.start()
+                workerCount=ft.Text(value=f"Workers: {workers}", size=20)
+                workBox.content=workerCount
+                getInven()
             elif r["user"]=="Token not found!":
                 t.value=f"Hello!"
                 dia=ft.AlertDialog(title="Logged out!", content=ft.Text("Your account was logged out! Login again!", color=ft.Colors.WHITE))
@@ -163,7 +207,8 @@ async def main(page: ft.Page):
                 inventoryBox=ft.Container(height=300, width=300, shadow=boxShadow)
                 moneybox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
                 recipebox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
-                everything.content=ft.Row([inventoryBox, moneybox, recipebox])
+                workBox=ft.Container(height=300, width=300, margin=ft.Margin.all(10), padding=ft.Padding.all(25), border_radius=ft.BorderRadius.all(25), bgcolor=ft.Colors.GREY_900, animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT), shadow=boxShadow, alignment=ft.Alignment(-0.9,-0.8))
+                everything.content=ft.Row([inventoryBox, moneybox, recipebox, workBox])
                 everything.alignment=ft.Alignment.TOP_LEFT
                 everything.update()
                 for i in invenBox.keys():
@@ -176,18 +221,18 @@ async def main(page: ft.Page):
                             inventoryList.append(ft.Text(value=f"{x}: {invenBox[i][x]}"))
                 inventoryBox.controls=inventoryList
                 moneybox.content=ft.Text(value=f"Money: {money}")
+                workBox.controls=workerCount
                 inventoryBox.update()
                 everything.update()
-                t1.start()
+                getInven()
     async def defineClosedOrOpen(l):
-        if t1.is_alive():
+        if page.window.visible:
             await closeConn(l)
         else:
             await delete(l)
     async def closeConn(l):
         logged=False
         stop_event.set()
-        t1.join()
         print("stopped")
         await delete(l)
     def openInventory():
@@ -198,11 +243,12 @@ async def main(page: ft.Page):
             inventoryBoxExp=True
             inventoryBox.width=widthscr-20
             inventoryBox.height=600
+            workBox.width=0
+            moneybox.width=0
+            recipebox.width=0
             inventoryBox.padding=ft.Padding.all(0)
             inventoryBox.alignment=ft.Alignment.TOP_CENTER
             inventoryBox.scroll=ft.ScrollMode.HIDDEN
-            moneybox.opacity=0
-            recipebox.opacity=0
             getInven()
             is_animating=False
         else:
@@ -210,6 +256,10 @@ async def main(page: ft.Page):
             inventoryBoxExp=False
             moneybox.opacity=1
             recipebox.opacity=1
+            workBox.opacity=1
+            workBox.width=300
+            recipebox.width=300
+            moneybox.width=300
             inventoryBox.width=300
             inventoryBox.height=300
             inventoryBox.alignment=ft.Alignment.TOP_LEFT
@@ -224,7 +274,7 @@ async def main(page: ft.Page):
             recipeBoxExp=True
             recipebox.margin=ft.Margin.only(left=0)
             recipebox.padding=ft.Padding.all(0)
-            recipebox.width=widthscr-40
+            recipebox.width=widthscr-20
             recipebox.height=600
             recipebox.padding=ft.Padding.all(0)
             recipebox.alignment=ft.Alignment.TOP_CENTER
@@ -233,7 +283,11 @@ async def main(page: ft.Page):
             inventoryBox.padding=ft.Padding.all(0)
             moneybox.margin=ft.Margin.only(left=0)
             moneybox.padding=ft.Padding.all(0)
+            workBox.margin=ft.Margin.only(left=0)
+            workBox.padding=ft.Padding.all(0)
             inventoryBox.opacity=0
+            workBox.opacity=0
+            workBox.width=0
             inventoryBox.width=0
             moneybox.opacity=0
             moneybox.width=0
@@ -249,11 +303,15 @@ async def main(page: ft.Page):
             inventoryBox.padding=ft.Padding.all(7.5)
             moneybox.margin=ft.Margin.only(left=10)
             moneybox.padding=ft.Padding.all(7.5)
+            workBox.margin=ft.Margin.only(left=10)
+            workBox.padding=ft.Padding.all(7.5)
             moneybox.opacity=1
             recipebox.padding=ft.Padding.all(7.5)
             moneybox.width=300
             recipebox.width=300
             recipebox.height=300
+            workBox.opacity=1
+            workBox.width=300
             recipebox.alignment=ft.Alignment.TOP_LEFT
             recipebox.scroll=ft.ScrollMode.HIDDEN
             getInven()
@@ -323,11 +381,11 @@ async def main(page: ft.Page):
             selldia.content=ft.Container(content=ft.Row(controls=[ft.Text("Selling..."), loadingAnim], height=50))
             q=client.main(msg="sell", passwd=password, amount=amount, materialName=itemName, materialSubtype=itemsub)
             if q["result"]=="Success":
-                selldia.content=ft.Text("Sold Successfully!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                selldia.content=ft.Text("Sold Successfully!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Not Sufficient Quantity":
-                selldia.content=ft.Text("Insufficient Quantity!\nPress anywhere to dismiss",color=ft.Colors.BLACK)
+                selldia.content=ft.Text("Insufficient Quantity!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Incorrect Password":
-                selldia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                selldia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
         def sellfunc(itemName, itemsub=""):
             global selldia
             if itemsub=="":
@@ -355,7 +413,7 @@ async def main(page: ft.Page):
                         ],
                         height=200
                     ),
-                    bgcolor=ft.Colors.GREEN_100
+                    bgcolor=ft.Colors.BLACK
                 )
                 page.show_dialog(selldia)
             else:
@@ -382,7 +440,8 @@ async def main(page: ft.Page):
                             sellButton
                         ],
                         height=200
-                    )
+                    ),
+                    bgcolor=ft.Colors.BLACK
                 )
                 page.show_dialog(selldia)
         
@@ -392,11 +451,11 @@ async def main(page: ft.Page):
             q=client.main(msg="sellrec", passwd=password, amount=amount, materialName=itemName, materialSubtype=itemsub)
             print(q)
             if q["result"]=="Success":
-                sellrecdia.content=ft.Text("Sold Successfully!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                sellrecdia.content=ft.Text("Sold Successfully!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Not Sufficient Quantity":
-                sellrecdia.content=ft.Text("Insufficient Quantity!\nPress anywhere to dismiss",color=ft.Colors.BLACK)
+                sellrecdia.content=ft.Text("Insufficient Quantity!\nPress anywhere to dismiss",color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Incorrect Password":
-                sellrecdia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                sellrecdia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
         
         def sellrecipefunc(itemName, itemsub=""):
             global sellrecdia
@@ -460,13 +519,13 @@ async def main(page: ft.Page):
             craftdia.content=ft.Container(content=ft.Row(controls=[ft.Text("Crafting..."), loadingAnim], height=50))
             q=client.main(msg="craft", passwd=password, amount=amount, materialName=itemName, materialSubtype=itemsub)
             if q["result"]=="Success":
-                craftdia.content=ft.Text("Crafting Successful!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                craftdia.content=ft.Text("Crafting Successful!\nPress anywhere to dismiss", color=ft.Colors.WHITE)
             elif q["result"]=="Not Sufficient Funds":
-                craftdia.content=ft.Text("Insufficient Balance!\nPress anywhere to dismiss",color=ft.Colors.BLACK)
+                craftdia.content=ft.Text("Insufficient Balance!\nPress anywhere to dismiss",color=ft.Colors.WHITE)
             elif q["result"]=="Incorrect Password":
-                craftdia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                craftdia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.WHITE)
             elif q["result"]=="Not Sufficient Materials":
-                craftdia.content(ft.Text("You have insufficient amount of raw materials\nPress anywhere to dismiss", color=ft.Colors.BLACK))
+                craftdia.content=ft.Text("You have insufficient amount of raw materials\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
         def craftrecipefunc(itemName, itemsub=""):
             global craftdia
             if itemsub=="":
@@ -531,11 +590,12 @@ async def main(page: ft.Page):
             buydia.content=ft.Container(content=ft.Row(controls=[ft.Text("Purchasing..."), loadingAnim], height=50))
             q=client.main(msg="buy", passwd=password, amount=amount, materialName=itemName, materialSubtype=itemsub)
             if q["result"]=="Success":
-                buydia.content=ft.Text("Purchase Successful!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                buydia.content=ft.Text("Purchase Successful!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Not Sufficient Funds":
-                buydia.content=ft.Text("Insufficient Balance!\nPress anywhere to dismiss",color=ft.Colors.BLACK)
+                buydia.content=ft.Text("Insufficient Balance!\nPress anywhere to dismiss",color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
             elif q["result"]=="Incorrect Password":
-                buydia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.BLACK)
+                buydia.content=ft.Text("Password Incorrect!\nPress anywhere to dismiss", color=ft.Colors.WHITE, bgcolor=ft.Colors.BLACK)
+            page.update()
         def buyfunc(itemName, itemsub=""):
             global buydia
             if itemsub=="":
@@ -600,15 +660,19 @@ async def main(page: ft.Page):
         else:
             if not inventoryBoxExp and not recipeBoxExp:
                 global prevLog
+                
                 log=client.main(f"info")
                 if log==prevLog:
                     return
                 else:
+                    with open(cache, "w") as f:
+                        f.write(f"data={log}")
                     prevLog=log
                     money=log["info"].pop("money")
                     recipeContent=log["info"].pop("recipes")
                     group=log['info'].pop("group")
                     valuations=log['info'].pop('valuations')
+                    print(valuations)
                     workers=log['info'].pop('workers')
                     invenBox=log["info"]
                     inventoryList.clear()
@@ -643,16 +707,16 @@ async def main(page: ft.Page):
                     inventoryBox.adaptive=True
                     inventoryBox.alignment=ft.Alignment.TOP_LEFT
                     
-                    #MONEY BOX SETTINGs
+                    #MONEY BOX SETTINGS
                     moneybox.margin=ft.Margin.only(left=10)
                     moneybox.border_radius=ft.BorderRadius.all(13)
                     moneybox.padding=ft.Padding.all(7.5)
                     moneybox.alignment=ft.Alignment.TOP_CENTER
-                    moneybox.content=ft.Container(content=ft.Column([ft.Text(value=f"Money: {money}", size=20), ft.Text(value=f"Group: {group}", size=20)], width=600, expand=False, horizontal_alignment=ft.CrossAxisAlignment.CENTER), padding=ft.Padding.all(10), bgcolor="#4A009E", border_radius=ft.BorderRadius.all(15), height=100)
+                    moneybox.content=ft.Container(content=ft.Column([ft.Text(value=f"Money: {money}", size=20), ft.Text(value=f"Group: {group}", size=20), ft.Text(value=f"Current Valuation: {valuations[month]}", size=20)], width=600, expand=False, horizontal_alignment=ft.CrossAxisAlignment.CENTER), padding=ft.Padding.all(10), bgcolor="#4A009E", border_radius=ft.BorderRadius.all(15), height=130)
                     moneybox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
                     
                     #RECIPE BOX SETTINGS
-                    recipebox.content=ft.Column([ft.Container(content=ft.Text(value=f"Recipes:", size=25), padding=ft.Padding.all(10), bgcolor="#4A009E", border_radius=ft.BorderRadius.all(15)), ft.Column(controls=recipeList, scroll=ft.ScrollMode.HIDDEN)])
+                    recipebox.content=ft.Column([ft.Container(content=ft.Text(value=f"Recipes:", size=25), padding=ft.Padding.all(10), bgcolor="#4A009E", border_radius=ft.BorderRadius.all(15)), ft.Column(controls=recipeList, scroll=ft.ScrollMode.HIDDEN)], scroll=ft.ScrollMode.HIDDEN)
                     recipebox.border_radius=ft.BorderRadius.all(13)
                     recipebox.on_click=lambda s: openRecipes()
                     recipebox.margin=ft.Margin.only(left=10)
@@ -662,8 +726,18 @@ async def main(page: ft.Page):
                     recipebox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
                     recipebox.adaptive=True
                     recipebox.alignment=ft.Alignment.TOP_LEFT
-                    
+
+                    workBox.content=ft.Container(content=ft.Text(value=f"Workers: {workers}", size=20), padding=ft.Padding.all(10), bgcolor="#4A009E", border_radius=ft.BorderRadius.all(10), height=55, width=300)
+                    workBox.alignment=ft.Alignment.TOP_LEFT
+                    workBox.border_radius=ft.BorderRadius.all(13)
+                    workBox.margin=ft.Margin.only(left=10)
+                    workBox.padding=ft.Padding.all(7.5)
+                    workBox.bgcolor=ft.Colors.GREY_900
+                    workBox.scroll=ft.ScrollMode.HIDDEN
+                    workBox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
+                    workBox.adaptive=True
                     everything.alignment=ft.Alignment(-0.9,-0.9)
+                    everything.update()
             elif recipeBoxExp and not recipeExpanded and not inventoryBoxExp:
                 global recipeExpRow
                 log=client.main(f"info")
@@ -686,7 +760,7 @@ async def main(page: ft.Page):
                         try:
                             j=recipeContent[i].keys()
                         except:
-                            if os.path.exists(f"./assets/{i.lower()}.png"):
+                            if os.path.exists(os.path.join(app_data_path, f"{i.lower()}.png")):
                                 pic=i.lower()
                             else:
                                 pic="icon"
@@ -712,15 +786,15 @@ async def main(page: ft.Page):
                             for x in j:
                                 totalcount+=recipeContent[i][x]
                             for x in j:
-                                if os.path.exists(f"./assets/{x.lower()}-{i.lower()}.png"):
+                                if os.path.exists(os.path.join(app_data_path, f"{i.lower()}-{x.lower()}.png")):
                                     pic=f"{x.lower()}-{i.lower()}"
                                 else:
                                     pic="icon"
                                 recipeContainers[i][x]=ft.Container(content=ft.Column(controls=[
                                     ft.Container(content=ft.Image(src=f"{pic}.png", width=65, height=65), border_radius=ft.BorderRadius.all(15)),
-                                    ft.Text(value=f"{i.capitalize()}: {totalcount}\n{x.capitalize()}: {recipeContent[i][x]}", text_align=ft.Alignment.CENTER, size=13),
-                                    ft.Text(value=f"Crafting Price: {craftPrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
-                                    ft.Text(value=f"Sell Price: {sellRecipePrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)], spacing=5),
+                                    ft.Text(value=f"{i.capitalize()}:\n{x.capitalize()}: {recipeContent[i][x]}", text_align=ft.Alignment.CENTER, size=13),
+                                    ft.Text(value=f"Crafting Price: {craftPrices[x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
+                                    ft.Text(value=f"Sell Price: {sellRecipePrices[x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)], spacing=5),
                                     bgcolor=ft.Colors.GREY_800,
                                     border_radius=ft.BorderRadius.all(15), 
                                     height=200, 
@@ -732,7 +806,7 @@ async def main(page: ft.Page):
                                     animate=ft.Animation(600, ft.AnimationCurve.BOUNCE_OUT)
                                     )
                                 recipeList.append(recipeContainers[i][x])
-                    recipeExpRow=ft.Row(controls=recipeList, scroll=ft.ScrollMode.ALWAYS)
+                    recipeExpRow=ft.Row(controls=recipeList, scroll=ft.ScrollMode.ALWAYS, expand=True, alignment=ft.MainAxisAlignment.CENTER)
                     recipebox.content=ft.Container(content=recipeExpRow)
                     recipebox.border_radius=ft.BorderRadius.all(5)
                     moneybox.border_radius=ft.BorderRadius.all(5)
@@ -745,6 +819,16 @@ async def main(page: ft.Page):
                     recipebox.adaptive=True
                     moneybox.content=ft.Column([ft.Text(value=f"Money: {money}"), ft.Text(value=f"Group: {group}")])
                     moneybox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
+                    currentVal=ft.Text(value=f"Current Valuation: {valuations[month]}", size=20)
+                    workBox.content=workerCount
+                    workBox.border_radius=ft.BorderRadius.all(13)
+                    workBox.margin=ft.Margin.only(left=10)
+                    workBox.padding=ft.Padding.all(7.5)
+                    workBox.bgcolor=ft.Colors.GREY_900
+                    workBox.scroll=ft.ScrollMode.HIDDEN
+                    workBox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
+                    workBox.adaptive=True
+                    workBox.alignment=ft.Alignment.TOP_LEFT
                     everything.alignment=ft.Alignment.TOP_LEFT
             elif inventoryBoxExp and not itemExpanded and not recipeExpanded:
                 print("Item Not Expanded")
@@ -764,28 +848,18 @@ async def main(page: ft.Page):
                     invenBox=log["info"]
                     inventoryList.clear()
                     for i in invenBox.keys():
+                        print(i)
+                        print(os.path.join(app_data_path, f"{i.lower()}.png"))
+                        print(os.path.exists(os.path.join(app_data_path, f"{i.lower()}.png")))
                         try:
                             j=invenBox[i].keys()
                         except:
-                            if os.path.exists(f"./assets/{i.lower()}.png"):
-                                itemContainers[i]=ft.Container(content=ft.Column(controls=[
-                                                            ft.Container(content=ft.Image(src=f"{i.lower()}.png", width=65, height=65), border_radius=ft.BorderRadius.all(15)),
-                                                            ft.Text(value=f"{i.capitalize()}: {invenBox[i]}\n", text_align=ft.Alignment.CENTER, size=13),
-                                                            ft.Text(value=f"Buy Price: {buyPrices[i]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
-                                                            ft.Text(value=f"Sell Price: {sellPrices[i]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)
-                                                            ], spacing=5),
-                                                            bgcolor=ft.Colors.GREY_800,
-                                                            border_radius=ft.BorderRadius.all(15), 
-                                                            height=200, width=200, 
-                                                            alignment=ft.Alignment.CENTER, 
-                                                            padding=ft.Padding.all(10), 
-                                                            on_hover=hoverEventContainer, 
-                                                            on_click=itemExpand,
-                                                            animate=ft.Animation(600, ft.AnimationCurve.BOUNCE_OUT)
-                                                            )
+                            if os.path.exists(os.path.join(app_data_path, f"{i.lower()}.png")):
+                                imgsrc=f"{i.lower()}.png"
                             else:
-                                itemContainers[i]=ft.Container(content=ft.Column(controls=[
-                                                        ft.Container(content=ft.Image(src=f"icon.png", width=65, height=65), border_radius=ft.BorderRadius.all(15)),
+                                imgsrc="icon.png"
+                            itemContainers[i]=ft.Container(content=ft.Column(controls=[
+                                                        ft.Container(content=ft.Image(src=imgsrc, width=65, height=65), border_radius=ft.BorderRadius.all(15)),
                                                         ft.Text(value=f"{i.capitalize()}: {invenBox[i]}\n", text_align=ft.Alignment.CENTER, size=13),
                                                         ft.Text(value=f"Buy Price: {buyPrices[i]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
                                                         ft.Text(value=f"Sell Price: {sellPrices[i]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)
@@ -806,25 +880,12 @@ async def main(page: ft.Page):
                             for x in j:
                                 totalcount+=invenBox[i][x]
                             for x in j:
-                                if os.path.exists(f"./assets/{i.lower()}-{x.lower()}.png"):
-                                    itemContainers[i][x]=ft.Container(content=ft.Column(controls=[
-                                        ft.Container(content=ft.Image(src=f"{i.lower()}-{x.lower()}.png", width=65, height=65), border_radius=ft.BorderRadius.all(15)),
-                                        ft.Text(value=f"{i.capitalize()}: {totalcount}\n{x.capitalize()}: {invenBox[i][x]}", text_align=ft.Alignment.CENTER, size=13),
-                                        ft.Text(value=f"Buy Price: {buyPrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
-                                        ft.Text(value=f"Sell Price: {sellPrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)], spacing=5),
-                                        bgcolor=ft.Colors.GREY_800,
-                                        border_radius=ft.BorderRadius.all(15), 
-                                        height=200, 
-                                        width=200, 
-                                        alignment=ft.Alignment.CENTER, 
-                                        padding=ft.Padding.all(10), 
-                                        on_hover=hoverEventContainer,
-                                        on_click=itemExpand,
-                                        animate=ft.Animation(600, ft.AnimationCurve.BOUNCE_OUT)
-                                    )
+                                if os.path.exists((os.path.join(app_data_path, f"{i.lower()}-{x.lower()}.png"))):
+                                    imgsrc=f"{i.lower()}-{x.lower()}.png"
                                 else:
-                                    itemContainers[i][x]=ft.Container(content=ft.Column(controls=[
-                                        ft.Container(content=ft.Image(src=f"icon.png", width=65, height=65), border_radius=ft.BorderRadius.all(15)),
+                                    imgsrc="icon.png"
+                                itemContainers[i][x]=ft.Container(content=ft.Column(controls=[
+                                        ft.Container(content=ft.Image(src=imgsrc, width=65, height=65), border_radius=ft.BorderRadius.all(15)),
                                         ft.Text(value=f"{i.capitalize()}: {totalcount}\n{x.capitalize()}: {invenBox[i][x]}", text_align=ft.Alignment.CENTER, size=13),
                                         ft.Text(value=f"Buy Price: {buyPrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.RED, size=13),
                                         ft.Text(value=f"Sell Price: {sellPrices[i][x]}", text_align=ft.Alignment.CENTER, color=ft.Colors.GREEN, size=13)], spacing=5),
@@ -855,6 +916,16 @@ async def main(page: ft.Page):
                     inventoryBox.adaptive=True
                     moneybox.content=ft.Column([ft.Text(value=f"Money: {money}"), ft.Text(value=f"Group: {group}")])
                     moneybox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
+                    currentVal=ft.Text(value=f"Current Valuation: {valuations[month]}", size=20)
+                    workBox.content=workerCount
+                    workBox.border_radius=ft.BorderRadius.all(13)
+                    workBox.margin=ft.Margin.only(left=10)
+                    workBox.padding=ft.Padding.all(7.5)
+                    workBox.bgcolor=ft.Colors.GREY_900
+                    workBox.scroll=ft.ScrollMode.HIDDEN
+                    workBox.animate=ft.Animation(1000, ft.AnimationCurve.EASE_IN_OUT)
+                    workBox.adaptive=True
+                    workBox.alignment=ft.Alignment.TOP_LEFT
                     everything.alignment=ft.Alignment.TOP_LEFT
             elif recipeBoxExp and recipeExpanded:
                 global moneyBal
@@ -873,7 +944,7 @@ async def main(page: ft.Page):
                     sellRecipePrices=client.main("sellRecipePrices")
                     invenBox=log["info"]
                     recipebox.content=ft.Container(content=recipeCont)
-                    print(f"To Find: {itemCont}")
+                    print(f"To Find: {recipeCont}")
                     for d in recipeContainers.keys():
                         try:
                             h=recipeContainers[d].keys()
@@ -881,8 +952,12 @@ async def main(page: ft.Page):
                             if recipeContainers[d]==recipeCont:
                                 recName=d
                                 print(f"ItemExpandedName: {recName}, ID: {recipeContainers[d]}")
+                                if os.path.exists(os.path.join(app_data_path, f"{d.lower()}.png")):
+                                    imgSRC=f"{d.lower()}.png"
+                                else:
+                                    imgSRC="icon.png"
                                 recipeCont.content=ft.Container(ft.Row(controls=[ft.Column(controls=[
-                                    ft.Container(content=ft.Image(src="wood.png", width=250, height=250), border_radius=ft.BorderRadius.all(15)),
+                                    ft.Container(content=ft.Image(src=imgSRC, width=250, height=250), border_radius=ft.BorderRadius.all(15)),
                                     ft.Container(content=ft.Column(controls=[ft.Text(value=f"{d.capitalize()}:\n{recipeContent[d]}", size=13, text_align=ft.TextAlign.CENTER)]), bgcolor=ft.Colors.DEEP_PURPLE, padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(10), width=100, alignment=ft.Alignment.CENTER),
                                     ft.Container(),
                                     ft.Row(controls=[ft.Container(content=ft.Text(value=f"Craft Price: {craftPrices[d]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.RED_700),
@@ -892,6 +967,7 @@ async def main(page: ft.Page):
                                 recipeCont.alignment=ft.Alignment.CENTER
                                 recipeContainers[d]=recipeCont
                                 recipeCont.update()
+                                break
                             else:
                                 print(f"Not Found, Continuing Item Name, current: {d}, container ID: {recipeContainers[d]}")
                                 continue
@@ -901,15 +977,20 @@ async def main(page: ft.Page):
                                     recName=d
                                     recSub=u
                                     print(f"ItemExpandedName: {recName}:{recSub}, ID: {recipeContainers[d][u]}")
+                                    if os.path.exists(os.path.join(app_data_path, f"{u.lower()}-{d.lower()}.png")):
+                                        imgSRC=f"{u.lower()}-{d.lower()}.png"
+                                    else:
+                                        imgSRC="icon.png"
                                     recipeCont.content=ft.Container(ft.Row(controls=[ft.Column(controls=[
-                                    ft.Container(content=ft.Image(src="icon.png", width=250, height=250), border_radius=ft.BorderRadius.all(15)),
+                                    ft.Container(content=ft.Image(src=imgSRC, width=250, height=250), border_radius=ft.BorderRadius.all(15)),
                                     ft.Container(content=ft.Column(controls=[ft.Text(value=f"{d.capitalize()}:\n{u.capitalize()}:\n{recipeContent[d][u]}", size=13, text_align=ft.TextAlign.CENTER)]), bgcolor=ft.Colors.DEEP_PURPLE, padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(10), width=100, alignment=ft.Alignment.CENTER),
-                                    ft.Row(controls=[ft.Container(content=ft.Text(value=f"Buy Price: {craftPrices[d][u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.RED_700),
-                                    ft.Container(content=ft.Text(value=f"Sell Price: {sellRecipePrices[d][u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.GREEN_700)]),
-                                    ft.Row(controls=[ft.FloatingActionButton(content="Craft", on_click=lambda x:craftrecipefunc(recName,recSub), bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellrecipefunc(recName,recSub), bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], alignment=ft.Alignment.CENTER),width=250, height=500)  
+                                    ft.Row(controls=[ft.Container(content=ft.Text(value=f"Buy Price: {craftPrices[u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.RED_700),
+                                    ft.Container(content=ft.Text(value=f"Sell Price: {sellRecipePrices[u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.GREEN_700)]),
+                                    ft.Row(controls=[ft.FloatingActionButton(content="Craft", on_click=lambda x:craftrecipefunc(recName,recSub), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellrecipefunc(recName,recSub), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], alignment=ft.Alignment.CENTER),width=250, height=500)  
                                     recipeCont.alignment=ft.Alignment(0,0)
                                     recipeContainers[d][u]=itemCont
                                     recipeCont.update()
+                                    break
                                 else:
                                     print(f"Not Found, Continuing Item SUB, current: {d}: {u}, container ID: {recipeContainers[d][u]}")
                                     continue
@@ -938,17 +1019,22 @@ async def main(page: ft.Page):
                             if itemContainers[d]==itemCont:
                                 itName=d
                                 print(f"ItemExpandedName: {itName}, ID: {itemContainers[d]}")
+                                if os.path.exists(os.path.join(app_data_path, f"{d.lower()}.png")):
+                                    imgSRC=f"{d.lower()}.png"
+                                else:
+                                    imgSRC="icon.png"
                                 itemCont.content=ft.Container(ft.Row(controls=[ft.Column(controls=[
-                                    ft.Container(content=ft.Image(src="wood.png", width=250, height=250), border_radius=ft.BorderRadius.all(15)),
+                                    ft.Container(content=ft.Image(src=imgSRC, width=250, height=250), border_radius=ft.BorderRadius.all(15)),
                                     ft.Container(content=ft.Column(controls=[ft.Text(value=f"{d.capitalize()}:\n{invenBox[d]}", size=13, text_align=ft.TextAlign.CENTER)]), bgcolor=ft.Colors.DEEP_PURPLE, padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(10), width=100, alignment=ft.Alignment.CENTER),
                                     ft.Container(),
                                     ft.Row(controls=[ft.Container(content=ft.Text(value=f"Buy Price: {buyPrices[d]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.RED_700),
                                     ft.Container(content=ft.Text(value=f"Sell Price: {sellPrices[d]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.GREEN_700)]),
-                                    ft.Row(controls=[ft.FloatingActionButton(content="Buy", on_click=lambda x:buyfunc(itName), bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellfunc(itName), bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], 
+                                    ft.Row(controls=[ft.FloatingActionButton(content="Buy", on_click=lambda x:buyfunc(itName), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellfunc(itName), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], 
                                     alignment=ft.MainAxisAlignment.CENTER), width=250, height=500)
                                 itemCont.alignment=ft.Alignment.CENTER
                                 itemContainers[d]=itemCont
                                 itemCont.update()
+                                break
                             else:
                                 print(f"Not Found, Continuing Item Name, current: {d}, container ID: {itemContainers[d]}")
                                 continue
@@ -958,38 +1044,25 @@ async def main(page: ft.Page):
                                     itName=d
                                     itSub=u
                                     print(f"ItemExpandedName: {itName}:{itSub}, ID: {itemContainers[d][u]}")
+                                    if os.path.exists(os.path.join(app_data_path, f"{d.lower()}-{u.lower()}.png")):
+                                        imgSRC=f"{d.lower()}-{u.lower()}.png"
+                                    else:
+                                        imgSRC="icon.png"
                                     itemCont.content=ft.Container(ft.Row(controls=[ft.Column(controls=[
-                                    ft.Container(content=ft.Image(src="icon.png", width=250, height=250), border_radius=ft.BorderRadius.all(15)),
-                                    ft.Container(content=ft.Column(controls=[ft.Text(value=f"{d.capitalize()}:\n{u.capitalize()}:\n{invenBox[d][u]}", size=13, text_align=ft.TextAlign.CENTER)]), bgcolor=ft.Colors.DEEP_PURPLE, padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(10), width=100, alignment=ft.Alignment.CENTER),
+                                    ft.Container(content=ft.Image(src=imgSRC, width=250, height=250), border_radius=ft.BorderRadius.all(15)),
+                                    ft.Container(content=ft.Column(controls=[ft.Text(value=f"{d.capitalize()}:\n{u.capitalize()}:\n{invenBox[d][u]}", size=13, text_align=ft.TextAlign.CENTER)]), bgcolor=ft.Colors.DEEP_PURPLE, padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(10), width=200, alignment=ft.Alignment.CENTER),
                                     ft.Row(controls=[ft.Container(content=ft.Text(value=f"Buy Price: {buyPrices[d][u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.RED_700),
                                     ft.Container(content=ft.Text(value=f"Sell Price: {sellPrices[d][u]}", text_align=ft.Alignment.CENTER), padding=ft.Padding.all(15), border_radius=ft.BorderRadius.all(15), bgcolor=ft.Colors.GREEN_700)]),
-                                    ft.Row(controls=[ft.FloatingActionButton(content="Buy", on_click=lambda x:buyfunc(itName,itSub), bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellfunc(itName,itSub), bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], alignment=ft.Alignment.CENTER),width=250, height=500)  
+                                    ft.Row(controls=[ft.FloatingActionButton(content="Buy", on_click=lambda x:buyfunc(itName,itSub), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.RED, height=50, width=100), ft.FloatingActionButton(content="Sell", on_click=lambda x:sellfunc(itName,itSub), foreground_color=ft.Colors.WHITE, bgcolor=ft.Colors.GREEN, height=50, width=100)])], horizontal_alignment=ft.CrossAxisAlignment.CENTER)], alignment=ft.Alignment.CENTER),width=250, height=500)  
                                     itemCont.alignment=ft.Alignment(0,0)
                                     itemContainers[d][u]=itemCont
                                     itemCont.update()
+                                    break
                                 else:
                                     print(f"Not Found, Continuing Item SUB, current: {d}: {u}, container ID: {itemContainers[d][u]}")
                                     continue
                     print(f"Item Received: {itemCont}")
-
-    async def updateInven(stop_Flag):
-        while not stop_Flag.is_set():
-            print(is_animating)
-            if page.window.visible==False:
-                t1.join()
-                pageRefresher.join()
-                stop_Flag.set()
-                quit()
-            else:
-                if is_animating:
-                    pass
-                elif itemExpanded:
-                    getInven(itemExpandedName)
-                elif recipeExpanded:
-                    getInven(recipeCont=recipeExpandedName)
-                elif not itemExpanded and not recipeExpanded:
-                    getInven()
-                await asyncio.sleep(5)
+            everything.update()
     async def delete(l):
         inventoryBox.controls=[ft.Text(value="Closing...")]
         page.controls.clear()
@@ -998,13 +1071,6 @@ async def main(page: ft.Page):
         await page.window.destroy()
     def minimize(l):
         page.window.minimized=True
-    def testAnim(l):
-        everything.opacity=0
-        everything.update()
-        everything.content=ft.FloatingActionButton(text="Login", on_click=lambda x:login(test.value, Pass.value))
-        everything.opacity=1
-        everything.gradient=grad
-        everything.update()
     topNav=ft.ResponsiveRow([
         ft.WindowDragArea(
             ft.Container(
@@ -1018,11 +1084,11 @@ async def main(page: ft.Page):
                 content=ft.Column([ft.Row([
                     ft.Image(src="/icon.png", width=75, height=45),
                     ft.Column([t], alignment=ft.Alignment.TOP_LEFT, width=500),
-                    ft.Row(width=575),
+                    ft.Row(width=565),
                     ft.Row([
-                    ft.Row(width=10),
-                    ft.TextButton(icon=ft.Icons.REMOVE, width=35, height=25, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=0)), on_click=lambda x: minimize(x)),
-                    ft.TextButton(icon=ft.Icons.CLOSE, width=35,height=25, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=0), overlay_color=ft.Colors.DEEP_ORANGE),on_click=lambda x: asyncio.create_task(defineClosedOrOpen(x))),], 
+                    ft.Row(width=0),
+                    ft.TextButton(icon=ft.Icons.REMOVE, icon_color=ft.Colors.WHITE, width=45, height=25, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=0), overlay_color=ft.Colors.GREY_800), on_click=lambda x: minimize(x)),
+                    ft.TextButton(icon=ft.Icons.CLOSE, icon_color=ft.Colors.WHITE, width=45,height=25, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=0), overlay_color=ft.Colors.DEEP_ORANGE),on_click=lambda x: asyncio.create_task(defineClosedOrOpen(x))),], 
                     width=200, spacing=0,
                     alignment=ft.Alignment.TOP_CENTER),
                 ],
@@ -1056,7 +1122,6 @@ async def main(page: ft.Page):
     gradient=grad,
     )
     stop_event = Event()
-    t1=Thread(target=asyncio.run, args=(updateInven(stop_event),))
     pageRefresher=Thread(target=asyncio.run, args=(refreshWindow(stop_event),))
     pageRefresher.start()
     if os.path.exists("token.pkl"):

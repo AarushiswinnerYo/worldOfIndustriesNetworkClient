@@ -1,7 +1,7 @@
 import os
 import pickle
 import requests
-apiUrl="https://api.woi.winnerworld.qzz.io"
+apiUrl="http://127.0.0.1:10000"
 def main(msg, token=None, username=None, passwd=None, amount=None, materialName=None, materialSubtype=""):
     if msg=="login" and token!=None:
         r=requests.post(f"{apiUrl}/loginToken?token={token}")
